@@ -1,0 +1,54 @@
+name: SEC preseason 2026-27
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sec-preseason.yml'
+      - 'app/preseason.mjs'
+      - 'docs/preseason-2026-27/stats.mjs'
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * 1-31 11,12 *'
+    - cron: '7,22,37,52 * 1-3 1 *'
+permissions:
+  contents: write
+concurrency:
+  group: sec-preseason-2026
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - id: window
+        run: |
+          day=$(TZ=America/Chicago date +%Y%m%d)
+          if [[ "$GITHUB_EVENT_NAME" != schedule || ( "$day" -ge 20261101 && "$day" -le 20270103 ) ]]; then
+            echo "open=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.window.outputs.open == 'yes'
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        if: steps.window.outputs.open == 'yes'
+        with:
+          node-version: 22
+      - name: Check all 16 schedules and reconcile finals
+        id: stats
+        if: steps.window.outputs.open == 'yes'
+        run: |
+          if [[ "$(date -u +%H)" == 10 && "$(date -u +%M)" -lt 15 || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then export FULL=true; fi
+          node app/preseason.mjs
+      - name: Save validated games even if other boxes are pending
+        if: always() && (steps.stats.outcome == 'success' || steps.stats.outcome == 'failure')
+        run: |
+          file=docs/preseason-2026-27/games.json
+          test -f "$file" || exit 0
+          git add "$file"
+          git diff --cached --quiet && exit 0
+          git config user.name pooh-bot
+          git config user.email pooh-bot@users.noreply.github.com
+          git commit -m "Refresh SEC preseason player statistics"
+          git pull --rebase origin main
+          git push origin HEAD:main
