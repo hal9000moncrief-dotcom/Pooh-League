@@ -9,6 +9,9 @@ function el(tag,value,parent){
 const views={poohAvg:'Player Pooh Summary',school:'Pooh Summary by Team',fgPct:'Field Goal %',threePct:'3-Point %',ftPct:'Free Throw %',rebAvg:'Rebounds',blkAvg:'Blocked Shots',astAvg:'Assists',stlAvg:'Steals',toAvg:'Turnovers',pfAvg:'Personal Fouls'}
 const labels={name:'Player',team:'School',position:'Pos',gp:'GP',minAvg:'Min/G',poohAvg:'Pooh/G',pooh:'Pooh',ptsAvg:'PTS/G',rebAvg:'REB/G',astAvg:'AST/G',stlAvg:'STL/G',blkAvg:'BLK/G',toAvg:'TO/G',pfAvg:'PF/G',fgPct:'FG%',threePct:'3P%',ftPct:'FT%',pts:'PTS',reb:'REB',ast:'AST',stl:'STL',blk:'BLK',to:'TO',pf:'PF',fg:'FGM',fga:'FGA',three:'3PM',tpa:'3PA',ft:'FTM',fta:'FTA',min:'MIN'}
 const shots={fgPct:['fg','fga'],threePct:['three','tpa'],ftPct:['ft','fta']}
+const summaryLabels={team:'Team Name',cost:'Cost',name:'Name',code:'Team',height:'Height',weight:'Weight',classYear:'Class',position:'Position',minAvg:'Min/G',poohAvg:'Avg',pooh:'Total',ptsAvg:'PPG',rebAvg:'R/G',astAvg:'A/G',blkAvg:'B/G',stlAvg:'S/G',toAvg:'T/G'}
+const codes={333:'ALA',8:'ARK',2:'AUB',57:'FLA',61:'UGA',96:'UK',99:'LSU',344:'MSST',142:'MIZ',145:'MISS',201:'OU',2579:'SC',2633:'TENN',251:'TEX',245:'TA&M',238:'VAN'}
+let schedule={},gameKeys=[]
 let players=[],games={},view,key,dir,output=[]
 const day=d=>new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'America/Chicago'})
 const stamp=d=>new Date(d).toLocaleString('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'})+' CT'
@@ -28,7 +31,7 @@ function select(){
 }
 window.onhashchange=select
 for(const input of document.querySelectorAll('input,select'))input.oninput=draw
-const fmt=(v,k)=>v==null?'—':k.endsWith('Avg')?v.toFixed(2):k.endsWith('Pct')?v.toFixed(1)+'%':v
+const fmt=(v,k)=>k.startsWith('game')?(v??''):v==null?'—':k.endsWith('Avg')?v.toFixed(2):k.endsWith('Pct')?v.toFixed(1)+'%':v
 function detail(p){
   $('dialog h2').textContent=p.name+' · '+p.team
   const t=$('#log'); t.replaceChildren()
@@ -46,12 +49,16 @@ $('#close').onclick=()=>$('dialog').close()
 function draw(){
   const t=$('#results');t.replaceChildren()
   const extra=shots[view]||[view.slice(0,-3)]
-  const columns=[...new Set(['name','team','gp',...(view==='school'?[]:[view,...extra]),...Object.keys(labels).filter(k=>k!=='min')])]
+  const summary=view==='poohAvg'||view==='school'
+  const title=k=>k.startsWith('game')?k.slice(4):(summary?summaryLabels[k]:null)||labels[k]
+  const columns=summary?['team','cost','name','code','height','weight','classYear','position','minAvg','poohAvg','pooh',...gameKeys,'ptsAvg','rebAvg','astAvg','blkAvg','stlAvg','toAvg','gp']:[...new Set(['name','team','gp',...(view==='school'?[]:[view,...extra]),...Object.keys(labels).filter(k=>k!=='min')])]
   const h=t.insertRow()
   for(const k of columns){
     const th=el('th','',h)
+    if(k==='name')th.className='pin'
+    if(k.startsWith('game'))th.title='School game '+k.slice(4)+' · Pooh points'
     if(key===k)th.setAttribute('aria-sort',dir===1?'ascending':'descending')
-    el('button',labels[k]+(key===k?(dir===1?' ↑':' ↓'):''),th).onclick=()=>{
+    el('button',title(k)+(key===k?(dir===1?' ↑':' ↓'):''),th).onclick=()=>{
       dir=key===k?-dir:['name','team','position'].includes(k)?1:-1;key=k;draw()
     }
   }
@@ -60,7 +67,7 @@ function draw(){
   list.sort((a,b)=>(view==='school'?a.team.localeCompare(b.team):0)||
     Number(a[key]==null)-Number(b[key]==null)||dir*(typeof a[key]==='string'?a[key].localeCompare(b[key]):a[key]-b[key])||
     b.poohAvg-a.poohAvg||a.name.localeCompare(b.name))
-  output=[columns.map(k=>labels[k])]
+  output=[columns.map(title)]
   let team=''
   for(const p of list){
     if(view==='school'&&team!==p.team){
@@ -72,7 +79,11 @@ function draw(){
     for(const k of columns){
       const c=el('td',k==='name'?'':fmt(p[k],k),r)
       if(k===key)c.className='active'
-      if(k==='name'){const b=el('button',p.name,c);b.className='player';b.onclick=()=>detail(p)}
+      if(k.startsWith('game')){
+        const g=schedule[p.school][Number(k.slice(4))-1]
+        c.title=g?day(g.date)+' · '+g.name+' · '+(p[k]??'Did not play'):'Not played yet'
+      }
+      if(k==='name'){c.className='pin';const b=el('button',p.name,c);b.className='player';b.onclick=()=>detail(p)}
     }
   }
   $('#csv').disabled=!list.length
@@ -83,9 +94,22 @@ $('#csv').onclick=()=>{
   const a=document.createElement('a')
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='SEC-2026-27-'+view+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
-function render(data){
+function render(data,bios={}){
   games=data;players=summarize(games)
   const all=Object.values(games)
+  schedule=Object.fromEntries(Object.keys(teams).map(id=>[id,[]]))
+  for(const g of all)schedule[g.school].push(g)
+  for(const group of Object.values(schedule))group.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.id.localeCompare(b.id))
+  gameKeys=Array.from({length:Math.max(...Object.values(schedule).map(a=>a.length))},(_,i)=>'game'+(i+1))
+  for(const p of players){
+    const bio=bios[p.school+'-'+p.log[0].stats.id]||{}
+    Object.assign(p,{cost:'',code:codes[p.school],height:bio.height||'',weight:bio.weight||'',classYear:bio.classYear||'',position:bio.position||p.position})
+    const id=p.log[0].stats.id
+    schedule[p.school].forEach((g,i)=>{
+      const line=g.lines.find(x=>x.id===id)
+      if(line)p[gameKeys[i]]=line.pooh
+    })
+  }
   $('#counts').textContent=players.length+' players · '+new Set(all.map(g=>g.id)).size+' games · '+new Set(all.map(g=>g.school)).size+' of 16 schools'
   $('#coverage').replaceChildren()
   for(const [id,name] of Object.entries(teams).sort((a,b)=>a[1].localeCompare(b[1]))){
@@ -110,7 +134,7 @@ async function refresh(){
   }
   const pending=(latest.pending||[]).map(s=>teams[s.split(' ')[0]]||'ESPN')
   $('#status').textContent='Last data change · '+stamp(latest.updated)+(pending.length?' · Pending verification: '+pending.join(', '):'')
-  if(latest.updated!==current){current=latest.updated;render(latest.games)}
+  if(latest.updated!==current){current=latest.updated;render(latest.games,latest.bios)}
 }
 refresh()
 setInterval(refresh,900000)
