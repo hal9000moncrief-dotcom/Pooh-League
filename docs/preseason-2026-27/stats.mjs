@@ -52,6 +52,14 @@ export function parse(box,g){
     }
   }
   const lines=[...byId.values()]
+  // ULM official game book, Nov 18. ESPN omitted Luis after the vacated win.
+  // https://ulmwarhawks.com/boxscore.aspx?id=16647&path=mbball
+  if(g.id==='401917982' && g.school==='99' && g.score===79 &&
+     lines.length===8 && lines.reduce((n,p)=>n+p.pts,0)===68 &&
+     !lines.some(p=>/\bLuis\b/i.test(p.name))){
+    lines.push({id:'lsu-rj-luis-jr',name:'RJ Luis Jr.',position:'G',min:15,pts:11,reb:9,ast:1,
+      stl:0,blk:1,to:1,pf:3,fg:3,fga:9,three:1,tpa:4,ft:4,fta:5,pooh:11+9+1+1-6-1-1})
+  }
   if(lines.length<5||lines.reduce((n,p)=>n+p.pts,0)!==g.score){
     console.log('Box check',JSON.stringify({game:g,points:lines.reduce((n,p)=>n+p.pts,0),minutes:lines.reduce((n,p)=>n+p.min,0),totals:side?.statistics?.[0]?.totals,players:lines.map(p=>[p.name,p.pts]),scoreboard:box.header?.competitions?.[0]?.competitors?.map(t=>[t.id,t.score])}))
     throw Error('Incomplete box score '+g.id+' '+g.school)

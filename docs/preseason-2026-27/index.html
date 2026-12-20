@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEC Preseason 2026–27 | Pooh League</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;color:#102d43;background:#f3f6fa}main,header div{max-width:1480px;margin:auto;padding:20px 3vw}header{background:#0c2d49;color:white;border-bottom:5px solid #eeb949}a{color:#bae5ff;text-decoration:none}h1{font-size:clamp(26px,4vw,42px);margin:16px 0 4px;letter-spacing:-1px}header p{color:#d2e3f1;margin:6px 0}#counts{font-size:18px;font-weight:700;color:#ffd376;margin-top:16px}nav,.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px}button,input,select{font:inherit;color:inherit;border:1px solid #bbcbd7;border-radius:7px;padding:9px 12px;background:white;max-width:100%}button,select{cursor:pointer}button:hover{background:#e9f5ff}button[aria-pressed=true],#csv{background:#114974;color:white;border-color:#114974}label{font-size:13px;font-weight:600}#csv{margin-left:auto}.panel,dialog{background:white;border:1px solid #d6e0ea;border-radius:10px;overflow:hidden}dialog{width:min(94vw,820px);max-height:90vh;overflow:auto;color:inherit}dialog::backdrop{background:#102d4380}.scroll{overflow:auto;max-height:67vh}table{width:100%;font-size:14px;font-variant-numeric:tabular-nums;border-spacing:0;white-space:nowrap}td,th{padding:10px;text-align:right;border-bottom:1px solid #e5edf3}th{position:sticky;top:0;background:#dceaf5;z-index:2}th button,.player{border:0;background:none;font-weight:700;padding:0}.player{color:#105688;text-align:left}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white;z-index:1}th:first-child{background:#dceaf5;z-index:3}td.active{background:#fff6da;font-weight:bold}tr:hover td{background:#eff8ff}tr.group td{background:#103550;color:white;font-weight:bold}#note,footer{font-size:13px;color:#425b70;line-height:1.6}#status{font-size:14px}summary{cursor:pointer}h2{font-size:20px}#close{float:right}#coverage{margin:8px 0}footer{padding:16px 0}@media(max-width:650px){td,th{padding:9px 6px;font-size:13px}nav button{padding:7px 8px;font-size:13px}#csv{margin:0}.player{white-space:normal;max-width:130px}#search{width:100%}}
+</style>
+<header><div><a href="../">← Pooh League</a>
+<h1>SEC Preseason 2026–27</h1>
+<p>Men’s basketball · Pre-conference player statistics</p>
+<div id="counts"></div><p id="status" role="status">Loading completed games…</p>
+</div></header>
+<main>
+<nav aria-label="Statistics"></nav>
+<div class="tools">
+<input id="search" type="search" placeholder="Find a player…" aria-label="Find a player">
+<select id="schools" aria-label="School"><option value="">All 16 schools</option></select>
+<label>Min games <input id="min" type="number" min="1" max="40" value="1" style="width:72px"></label>
+<label id="attempts" hidden>Min attempts <input id="att" type="number" min="0" value="0" style="width:80px"></label>
+<button id="csv" disabled>Export CSV</button></div>
+<p id="note">Select a column to sort or a player for game logs. Scroll across for more stats.</p>
+<div class="panel"><div class="scroll"><table id="results" aria-label="Player statistics"></table></div></div>
+<footer>
+<details><summary>Games included by school</summary><div id="coverage"></div></details>
+<p>Pooh points = points + rebounds + assists + steals + blocks − missed field goals − missed free throws − turnovers. Averages count appearances only. Shooting percentages use total makes and attempts. A dash means no attempts.</p>
+<p>LSU later vacated its November 18 win over ULM. These stats count the game as played, including RJ Luis Jr.’s line from the <a style="color:#105688;text-decoration:underline" href="https://ulmwarhawks.com/boxscore.aspx?id=16647&amp;path=mbball">official ULM box score</a>.</p>
+Source: ESPN final box scores. Includes regular-season games before January 2, 2027 (Central time). No exhibitions. This page checks for updates every 15 minutes.
+</footer>
+</main>
+<dialog><button id="close">Close</button><h2></h2><div class="scroll"><table id="log"></table></div></dialog>
+<script type="module" src="page.mjs"></script>
+</html>
