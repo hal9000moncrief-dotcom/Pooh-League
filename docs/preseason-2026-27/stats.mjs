@@ -52,7 +52,10 @@ export function parse(box,g){
     }
   }
   const lines=[...byId.values()]
-  if(lines.length<5||lines.reduce((n,p)=>n+p.pts,0)!==g.score)throw Error('Incomplete box score '+g.id+' '+g.school)
+  if(lines.length<5||lines.reduce((n,p)=>n+p.pts,0)!==g.score){
+    console.log('Box check',JSON.stringify({game:g,points:lines.reduce((n,p)=>n+p.pts,0),minutes:lines.reduce((n,p)=>n+p.min,0),totals:side?.statistics?.[0]?.totals,players:lines.map(p=>[p.name,p.pts]),scoreboard:box.header?.competitions?.[0]?.competitors?.map(t=>[t.id,t.score])}))
+    throw Error('Incomplete box score '+g.id+' '+g.school)
+  }
   return {...g,lines}
 }
 export async function update(old={},read=get,progress=()=>{},refresh=false){
