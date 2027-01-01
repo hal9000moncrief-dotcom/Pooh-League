@@ -5,7 +5,7 @@ from collections import defaultdict
 from bs4 import BeautifulSoup
 from openpyxl import load_workbook
 
-DOCS_DIR = os.path.join(os.path.dirname(__file__), "..", "docs")
+from season import DOCS_DIR, INPUT_DIR
 TEAM_NAMES_XLSX = os.path.join(DOCS_DIR, "Team_Names.xlsx")
 
 
@@ -49,8 +49,8 @@ def read_owner_totals_from_final_owners_html(path: str) -> dict[str, int]:
         total_txt = tds[1].get_text(strip=True)
         try:
             out[owner] = int(str(total_txt).strip())
-        except:
-            out[owner] = 0
+        except (TypeError, ValueError):
+            raise ValueError(f"Non-numeric final score for {owner} in {path}")
 
     return out
 

@@ -7,10 +7,10 @@ from typing import Dict, List, Optional, Tuple
 from bs4 import BeautifulSoup
 from openpyxl import load_workbook
 
-DOCS_DIR = os.path.join(os.path.dirname(__file__), "..", "docs")
+from season import DOCS_DIR, INPUT_DIR
 APP_DIR  = os.path.join(os.path.dirname(__file__), "..", "app")
 
-ROSTERS_XLSX = os.path.join(APP_DIR, "rosters.xlsx")
+ROSTERS_XLSX = os.path.join(INPUT_DIR, "rosters.xlsx")
 TEAM_NAMES_XLSX = os.path.join(DOCS_DIR, "Team_Names.xlsx")
 
 OUT_PLAYER = os.path.join(DOCS_DIR, "Player_Pooh_Summary.html")
@@ -215,10 +215,7 @@ def load_final_player_data(cap_pd: Optional[int], team_map: Dict[str, str]):
         files.append((n, fn))
     files.sort(key=lambda x: x[0])
 
-    if not files:
-        raise SystemExit("ERROR: No docs/Final_Players_PD*.html found.")
-
-    max_pd = files[-1][0]
+    max_pd = files[-1][0] if files else 0
 
     pooh_by_player_pd: Dict[str, Dict[int, int]] = defaultdict(dict)
     played_by_player: Dict[str, set] = defaultdict(set)

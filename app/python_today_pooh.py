@@ -18,10 +18,11 @@ from zoneinfo import ZoneInfo
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball"
 
-DRAFT_XLSX = os.path.join(os.path.dirname(__file__), "ByCoach.xlsx")  # must be in same folder
+from season import DOCS_DIR, INPUT_DIR, resolve_group, dates_through, lineup_status, matchup, is_complete
+DRAFT_XLSX = INPUT_DIR / "ByCoach.xlsx"
 
 # Team name mapping lives in docs/
-TEAM_NAMES_XLSX = os.path.join(os.path.dirname(__file__), "..", "docs", "Team_Names.xlsx")
+TEAM_NAMES_XLSX = DOCS_DIR / "Team_Names.xlsx"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36",
@@ -130,7 +131,7 @@ def compute_line(values: List[str], labels: List[str]) -> Optional[dict]:
     i_pf  = idx("PF")
     i_pts = idx("PTS")
 
-    required = [i_min, i_reb, i_ast, i_stl, i_blk, i_to]
+    required = [i_min, i_fg, i_3pt, i_ft, i_reb, i_ast, i_stl, i_blk, i_to, i_pf, i_pts]
     if any(x is None for x in required):
         return None
 
@@ -199,6 +200,10 @@ def event_local_yyyymmdd(e: dict) -> str:
         return ""
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC_TZ)
+    # ESPN represents TBD tipoffs at midnight Eastern, which is the prior
+    # Central calendar day. Use the advertised Eastern date until time is valid.
+    if e.get("timeValid") is False:
+        return dt.astimezone(ZoneInfo("America/New_York")).strftime("%Y%m%d")
     return dt.astimezone(LOCAL_TZ).strftime("%Y%m%d")
 
 
@@ -291,8 +296,9 @@ def load_draft_board(xlsx_path: str, team_map: Dict[str, str]) -> Tuple[Dict[str
 
         owner_disp = display_owner(owner_raw, team_map)
 
-        if key not in draft_map:
-            draft_map[key] = {"owner": owner_disp, "started": started, "raw_name": name}
+        if key in draft_map:
+            raise ValueError(f"Duplicate normalized drafted player: {name}")
+        draft_map[key] = {"owner": owner_disp, "started": started, "raw_name": name}
 
         if owner_disp and owner_disp != "Undrafted" and owner_disp not in owner_order:
             owner_order.append(owner_disp)
@@ -519,16 +525,13 @@ def main():
     else:
         primary_dt = datetime.now(LOCAL_TZ)
 
-    prev_dt = primary_dt - timedelta(days=1)
-
     primary_yyyymmdd = fmt_yyyymmdd(primary_dt)
-    prev_yyyymmdd = fmt_yyyymmdd(prev_dt)
-
     primary_label = fmt_yyyy_mm_dd(primary_dt)
-    prev_label = fmt_yyyy_mm_dd(prev_dt)
-
-    # Title: always show range; add FINAL marker when applicable
-    title_str = f"{prev_label} + {primary_label}"
+    pd, group = resolve_group(primary_yyyymmdd, final=is_final)
+    scoring_dates = list(dates_through(group, primary_yyyymmdd))
+    title_str = f"2026–27 PD{pd} — " + " + ".join(
+        datetime.strptime(d, "%Y%m%d").strftime("%Y-%m-%d") for d in scoring_dates
+    )
     if is_final:
         title_str += " (FINAL snapshot)"
 
@@ -541,11 +544,17 @@ def main():
 
     print(f"RUN_MODE={run_mode}  is_final={is_final}")
     print(f"Local now (America/Chicago): {datetime.now(LOCAL_TZ).isoformat()}")
-    print(f"Querying SEC scoreboard dates: {prev_yyyymmdd} and {primary_yyyymmdd}")
+    print(f"Querying SEC scoreboard dates: {scoring_dates}")
 
-    draft_map, owner_order = load_draft_board(DRAFT_XLSX, team_map)
+    saved_lineup = INPUT_DIR / "Lineups" / f"PD{pd}.xlsx"
+    draft_source = saved_lineup if saved_lineup.exists() else DRAFT_XLSX
+    draft_map, owner_order = load_draft_board(draft_source, team_map)
+    confirmed = lineup_status(draft_map, owner_order)
+    pending = [o for o in owner_order if not confirmed[o]]
+    if is_final and pending:
+        raise SystemExit("Cannot finalize: missing or incomplete lineups for " + ", ".join(pending))
 
-    output_dir = os.path.join(os.path.dirname(__file__), "..", "docs")
+    output_dir = str(DOCS_DIR)
     os.makedirs(output_dir, exist_ok=True)
 
     out_xlsx = os.path.join(output_dir, f"Today_PoohPoints_SEC_ByOwner_{primary_label}.xlsx")
@@ -553,6 +562,9 @@ def main():
     out_owners_html  = os.path.join(output_dir, "today_owners.html")
 
     all_rows: List[dict] = []
+    expected = {tuple(pair) for pair in group["games"]}
+    observed = set()
+    seen_events = set()
 
     def process_day(day_label: str, date_yyyymmdd: str):
         nonlocal all_rows
@@ -562,6 +574,16 @@ def main():
 
         for e in sec_events:
             event_id = str(e.get("id") or "")
+            pair = matchup(e)
+            if pair not in expected:
+                print(f"Skipping event outside PD{pd} schedule: {pair}")
+                continue
+            if not event_id or event_id in seen_events or pair in observed:
+                raise SystemExit(f"Duplicate or invalid event for {pair}")
+            seen_events.add(event_id)
+            observed.add(pair)
+            if is_final and not is_complete(e):
+                raise SystemExit(f"Cannot finalize: game {pair} is not final.")
             hdr = extract_event_header(e)
             home = hdr["home"]
             away = hdr["away"]
@@ -571,6 +593,13 @@ def main():
             print(f"{game_label} — {status_line} — (event {event_id})")
 
             players = get_boxscore_players(event_id)
+            if is_final:
+                actual_teams = {p["team"] for p in players}
+                if actual_teams != set(pair):
+                    raise SystemExit(f"Cannot finalize: incomplete player box score for {pair}")
+                for team in (home, away):
+                    if sum(p["pts"] for p in players if p["team"] == team["abbr"]) != team["score"]:
+                        raise SystemExit(f"Cannot finalize: player points do not reconcile to {team['abbr']} score")
             if not players:
                 print("  (No boxscore player stats published yet — try again later.)\n")
                 continue
@@ -580,7 +609,7 @@ def main():
                 info = draft_map.get(key)
                 if info:
                     owner_disp = info["owner"]  # already mapped to Team Name
-                    started_today = "Yes" if info["started"] else "No"
+                    started_today = ("Yes" if info["started"] else "No") if confirmed.get(owner_disp, False) else "Pending"
                 else:
                     owner_disp = "Undrafted"
                     started_today = "No"
@@ -609,9 +638,10 @@ def main():
 
             print(f"  Players captured: {len(players)}\n")
 
-    # ALWAYS include previous day + primary day (this is your PD definition)
-    process_day(prev_label, prev_yyyymmdd)
-    process_day(primary_label, primary_yyyymmdd)
+    for day in scoring_dates:
+        process_day(datetime.strptime(day, "%Y%m%d").strftime("%Y-%m-%d"), day)
+    if is_final and observed != expected:
+        raise SystemExit(f"Cannot finalize: missing expected games {sorted(expected-observed)}")
 
     # Sort players: Owner (draft order), then starters first, then Pooh desc
     owner_rank = {o: i for i, o in enumerate(owner_order)}
@@ -625,10 +655,11 @@ def main():
     all_rows.sort(key=sort_key)
 
     # OwnerTotals: EXCLUDE Undrafted
-    totals: Dict[str, Dict[str, int]] = {}
+    totals = {o: {"starter_pooh_total": 0, "starters_count_so_far": 0}
+              for o in owner_order if confirmed[o]}
     for r in all_rows:
         owner = r["owner"]
-        if owner == "Undrafted":
+        if owner == "Undrafted" or not confirmed.get(owner, False):
             continue
 
         if owner not in totals:
@@ -640,9 +671,21 @@ def main():
 
     owner_totals_rows = [{"owner": o, **vals} for o, vals in totals.items()]
     owner_totals_rows.sort(key=lambda x: x["starter_pooh_total"], reverse=True)
+    if not is_final:
+        for row in owner_totals_rows:
+            if row["starters_count_so_far"] == 0:
+                row["starter_pooh_total"] = "Awaiting starter stats"
+    # A missing or incomplete lineup is unknown, not a score of zero.
+    owner_totals_rows.extend({"owner": o, "starter_pooh_total": "Pending lineup", "starters_count_so_far": ""}
+                             for o in pending)
 
     write_xlsx(all_rows, owner_totals_rows, out_xlsx)
     write_html_tables(all_rows, owner_totals_rows, out_players_html, out_owners_html, title_str)
+
+    if is_final and not saved_lineup.exists():
+        import shutil
+        saved_lineup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(draft_source, saved_lineup)
 
     print(f"Wrote: {out_players_html}")
     print(f"Wrote: {out_owners_html}")

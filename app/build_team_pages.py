@@ -10,9 +10,9 @@ from openpyxl import load_workbook
 
 REPO_ROOT = os.path.join(os.path.dirname(__file__), "..")
 APP_DIR   = os.path.join(REPO_ROOT, "app")
-DOCS_DIR  = os.path.join(REPO_ROOT, "docs")
+from season import DOCS_DIR, INPUT_DIR
 
-ROSTERS_XLSX    = os.path.join(APP_DIR, "rosters.xlsx")
+ROSTERS_XLSX    = os.path.join(INPUT_DIR, "rosters.xlsx")
 TEAM_NAMES_XLSX = os.path.join(DOCS_DIR, "Team_Names.xlsx")
 
 OUT_DIR = os.path.join(DOCS_DIR, "Teams")
@@ -218,10 +218,7 @@ def load_final_player_data_and_actuals(cap_pd: Optional[int], team_map_rev: Dict
         files.append((n, fn))
     files.sort(key=lambda x: x[0])
 
-    if not files:
-        raise SystemExit("ERROR: No docs/Final_Players_PD*.html found.")
-
-    max_pd = files[-1][0]
+    max_pd = files[-1][0] if files else 0
 
     pooh_by_player_pd: Dict[str, Dict[int, int]] = defaultdict(dict)
     agg = defaultdict(lambda: {"games": 0, "min": 0.0, "pts": 0, "reb": 0, "ast": 0, "stl": 0, "blk": 0, "to": 0})

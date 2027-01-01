@@ -17,10 +17,10 @@ from zoneinfo import ZoneInfo
 # ----------------------------
 REPO_ROOT = os.path.join(os.path.dirname(__file__), "..")
 APP_DIR   = os.path.join(REPO_ROOT, "app")
-DOCS_DIR  = os.path.join(REPO_ROOT, "docs")
+from season import DOCS_DIR, INPUT_DIR
 
-PD_XLSX      = os.path.join(APP_DIR, "PD.xlsx")
-ROSTERS_XLSX = os.path.join(APP_DIR, "rosters.xlsx")
+PD_XLSX      = os.path.join(INPUT_DIR, "PD.xlsx")
+ROSTERS_XLSX = os.path.join(INPUT_DIR, "rosters.xlsx")
 
 TEAM_NAMES_XLSX = os.path.join(DOCS_DIR, "Team_Names.xlsx")
 
@@ -565,39 +565,35 @@ def main():
     team_abbr_by_player: Dict[str, str] = {}
     owner_by_player: Dict[str, str] = {}  # WILL store display Team Name (mapped)
 
+    # One source of truth: the same finalized box scores used for Pooh totals.
+    # Only completed snapshots in this season's isolated directory are read.
+    from bs4 import BeautifulSoup
     for pd in range(1, max_pd + 1):
-        if pd not in pd_map:
+        path = DOCS_DIR / f"Final_Players_PD{pd}.html"
+        if not path.exists():
             continue
-
-        primary = parse_yyyymmdd(pd_map[pd])
-        prev = primary - timedelta(days=1)
-
-        for dt in (prev, primary):
-            d = fmt_yyyymmdd(dt)
-            events = get_sec_events(d)
-
-            for e in events:
-                event_id = str(e.get("id") or "")
-                players = get_boxscore_players_full(event_id)
-                if not players:
-                    continue
-
-                for p in players:
-                    key = norm_name(p.get("player", ""))
-                    if not key:
-                        continue
-
-                    # roster-only
-                    if key not in rosters:
-                        continue
-
-                    accumulate_player(totals_by_player[key], p)
-
-                    if p.get("team"):
-                        team_abbr_by_player[key] = p["team"]
-
-                    old_owner = (rosters.get(key, {}) or {}).get("Team Name", "") or ""
-                    owner_by_player[key] = display_team_name(old_owner, team_map)
+        soup = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
+        table = soup.find("table")
+        if table is None:
+            raise ValueError(f"Missing table in {path}")
+        headers = [th.get_text(strip=True).lower() for th in table.select("thead th")]
+        required = {"player", "team", "min", *(k.lower() for k in STAT_FIELDS_INT)}
+        if not required <= set(headers):
+            raise ValueError(f"Incomplete finalized stat columns in {path}")
+        for tr in table.select("tbody tr"):
+            cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+            if len(cells) != len(headers):
+                raise ValueError(f"Malformed finalized row in {path}")
+            row = dict(zip(headers, cells))
+            key = norm_name(row["player"])
+            if key not in rosters:
+                continue
+            line = {k: int(row[k.lower()]) for k in STAT_FIELDS_INT}
+            line["MIN"] = float(row["min"])
+            accumulate_player(totals_by_player[key], line)
+            team_abbr_by_player[key] = row["team"]
+            old_owner = rosters[key].get("Team Name", "")
+            owner_by_player[key] = display_team_name(old_owner, team_map)
 
     def roster_name(k: str) -> str:
         return rosters.get(k, {}).get("Name", "")
@@ -636,7 +632,7 @@ def main():
             [
                 str(rank),
                 name,
-                owner_by_player.get(k, ""),
+                owner_by_player.get(k, display_team_name(rosters[k].get("Team Name",""),team_map)),
                 team_abbr_by_player.get(k, roster_field(k, "Team")),
                 *mid_cols_values(k, a),
                 str(a["G"]) if a["G"] > 0 else "",
@@ -671,7 +667,7 @@ def main():
             [
                 str(rank),
                 name,
-                owner_by_player.get(k, ""),
+                owner_by_player.get(k, display_team_name(rosters[k].get("Team Name",""),team_map)),
                 team_abbr_by_player.get(k, roster_field(k, "Team")),
                 *mid_cols_values(k, a),
                 str(a["G"]) if a["G"] > 0 else "",
@@ -706,7 +702,7 @@ def main():
             [
                 str(rank),
                 name,
-                owner_by_player.get(k, ""),
+                owner_by_player.get(k, display_team_name(rosters[k].get("Team Name",""),team_map)),
                 team_abbr_by_player.get(k, roster_field(k, "Team")),
                 *mid_cols_values(k, a),
                 str(a["G"]) if a["G"] > 0 else "",
@@ -746,7 +742,7 @@ def main():
                 [
                     str(rank),
                     name,
-                    owner_by_player.get(k, ""),
+                    owner_by_player.get(k, display_team_name(rosters[k].get("Team Name",""),team_map)),
                     team_abbr_by_player.get(k, roster_field(k, "Team")),
                     *mid_cols_values(k, a),
                     str(g) if g > 0 else "",

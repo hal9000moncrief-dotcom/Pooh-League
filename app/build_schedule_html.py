@@ -5,9 +5,9 @@ from openpyxl import load_workbook
 from openpyxl.styles.colors import Color
 
 REPO_ROOT = os.path.join(os.path.dirname(__file__), "..")
-DOCS_DIR = os.path.join(REPO_ROOT, "docs")
+from season import DOCS_DIR, INPUT_DIR
 
-XLSX_PATH = os.path.join(DOCS_DIR, "Schedule 2026.xlsx")
+XLSX_PATH = os.path.join(DOCS_DIR, "Schedule 2027.xlsx")
 OUT_HTML = os.path.join(DOCS_DIR, "Schedule.html")
 
 

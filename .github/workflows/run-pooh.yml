@@ -8,16 +8,12 @@ on:
         required: false
         default: ""
       run_mode:
-        description: "Normal run uses today if date blank. Final run requires a date and saves Final_* snapshots."
+        description: "Normal uses the relevant play date; Final requires its last date and complete games/lineups."
         required: true
         type: choice
-        options:
-          - normal
-          - final
+        options: [normal, final]
         default: normal
-
   schedule:
-    # Every 10 minutes (cron is UTC on GitHub runners)
     - cron: "*/10 * * * *"
 
 permissions:
@@ -25,31 +21,27 @@ permissions:
 
 concurrency:
   group: pooh-points
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   run:
+    # Never publish from a review branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       TZ: America/Chicago
+      SEASON_DOCS: docs/regular-2026-27
+      SEASON_APP: app/regular-2026-27
 
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests beautifulsoup4 lxml openpyxl
-
-      - name: Resolve run parameters (Central time "today")
+      - name: Resolve Central date and play date
         id: params
         shell: bash
         env:
@@ -58,155 +50,69 @@ jobs:
           INPUT_DATE: ${{ github.event.inputs.date_yyyymmdd }}
         run: |
           set -euo pipefail
-
-          RUN_MODE="normal"
-          DATE_INPUT=""
-
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            RUN_MODE="${INPUT_RUN_MODE:-normal}"
-            DATE_INPUT="${INPUT_DATE:-}"
+          mode="${INPUT_RUN_MODE:-normal}"
+          date_local="${INPUT_DATE:-$(TZ=America/Chicago date +%Y%m%d)}"
+          [[ "$date_local" =~ ^[0-9]{8}$ ]] || { echo "Invalid YYYYMMDD"; exit 1; }
+          if [[ "$mode" == final && ( "$EVENT_NAME" != workflow_dispatch || -z "$INPUT_DATE" ) ]]; then
+            echo "Final requires a manual run and an explicit date"; exit 1
           fi
-
-          if [[ -z "$DATE_INPUT" ]]; then
-            DATE_LOCAL="$(TZ='America/Chicago' date +%Y%m%d)"
-          else
-            if [[ ! "$DATE_INPUT" =~ ^[0-9]{8}$ ]]; then
-              echo "ERROR: date_yyyymmdd must be YYYYMMDD (8 digits). Got: $DATE_INPUT"
-              exit 1
+          if ! pd="$(python app/season.py "$date_local" "$mode")"; then
+            if [[ "$EVENT_NAME" == schedule ]]; then
+              echo "Off day; no site update."
+              echo "active=no" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
-            DATE_LOCAL="$DATE_INPUT"
-          fi
-
-          echo "run_mode=$RUN_MODE" >> "$GITHUB_OUTPUT"
-          echo "date_yyyymmdd=$DATE_LOCAL" >> "$GITHUB_OUTPUT"
-
-          echo "Event: $EVENT_NAME"
-          echo "Run mode: $RUN_MODE"
-          echo "Effective date (America/Chicago when blank): $DATE_LOCAL"
-
-      - name: Validate Final Run date maps to a Play Date (PDx)
-        if: ${{ steps.params.outputs.run_mode == 'final' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
-            echo "ERROR: Final Run is only allowed for manual workflow_dispatch."
             exit 1
           fi
-          if [[ "${{ github.event.inputs.date_yyyymmdd || '' }}" == "" ]]; then
-            echo "ERROR: Final Run requires you to type a date (YYYYMMDD)."
-            exit 1
-          fi
-
-          test -f "app/PD.xlsx"
-          test -f "app/resolve_pd.py"
-
-          echo "Resolving PD for date ${{ steps.params.outputs.date_yyyymmdd }} ..."
-          PD="$(python -u app/resolve_pd.py app/PD.xlsx "${{ steps.params.outputs.date_yyyymmdd }}")"
-          echo "Resolved -> $PD"
-          echo "$PD" > pd_resolved.txt
-
-      - name: Run Pooh Points script (writes docs/today_*.html)
-        shell: bash
-        env:
-          RUN_MODE: ${{ steps.params.outputs.run_mode }}
-        run: |
-          set -euo pipefail
-          DATE_LOCAL="${{ steps.params.outputs.date_yyyymmdd }}"
-          echo "Running script for date $DATE_LOCAL (RUN_MODE=$RUN_MODE)"
-          python -u app/python_today_pooh.py "$DATE_LOCAL"
-
-      - name: "Debug: show changes to today_* after run"
-        shell: bash
-        run: |
-          set -euo pipefail
-          ls -la docs/today_players.html docs/today_owners.html
-          git status --porcelain docs/today_players.html docs/today_owners.html || true
-
-      - name: "Guard: Final_* must not change before snapshot"
-        if: ${{ steps.params.outputs.run_mode == 'final' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if git status --porcelain docs/Final_*.html | grep .; then
-            echo "ERROR: A build step modified docs/Final_*.html before snapshot copy. Aborting."
-            git status --porcelain docs/Final_*.html
-            exit 1
-          fi
-
-      - name: "If Final Run, create Final_* copies for that PD"
-        if: ${{ steps.params.outputs.run_mode == 'final' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          PD="$(cat pd_resolved.txt)"
-          echo "Creating Final_* copies for $PD from today_*.html"
-
-          test -f "docs/today_players.html"
-          test -f "docs/today_owners.html"
-
-          cp -f "docs/today_players.html" "docs/Final_Players_${PD}.html"
-          cp -f "docs/today_owners.html"  "docs/Final_Owners_${PD}.html"
-
-          echo "Created:"
-          echo "  docs/Final_Players_${PD}.html"
-          echo "  docs/Final_Owners_${PD}.html"
-
-      - name: Build summary + stat + team pages (Final runs only, capped through PD)
-        if: ${{ steps.params.outputs.run_mode == 'final' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          PD="$(cat pd_resolved.txt)"
-          echo "Building pages capped through $PD"
-
-          python -u app/build_summary_to_date.py "$PD"
-          python -u app/build_player_pooh_summary.py "$PD"
-          python -u app/build_stat_pages.py "$PD"
-
-          # NEW: team pages (creates docs/Teams/*.html)
-          python -u app/build_team_pages.py "$PD"
-
-      - name: Build Schedule page (HTML)
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -u app/build_schedule_html.py
-
-      - name: Ensure today_* are staged (Final runs only)
-        if: ${{ steps.params.outputs.run_mode == 'final' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f docs/today_players.html
-          test -f docs/today_owners.html
-          git add docs/today_players.html docs/today_owners.html
-
-      - name: Commit site updates if changed
-        shell: bash
-        env:
-          RUN_MODE: ${{ steps.params.outputs.run_mode }}
-          RUN_DATE: ${{ steps.params.outputs.date_yyyymmdd }}
-        run: |
-          set -euo pipefail
-
-          # Stage everything under docs/ (includes today_* + Final_* + summaries + schedule + stat pages + team pages)
-          git add docs/
-
-          if [[ -z "$(git status --porcelain docs/)" ]]; then
-            echo "No changes to commit."
+          if [[ "$EVENT_NAME" == schedule && -f "$SEASON_DOCS/Final_Owners_${pd}.html" ]]; then
+            echo "Play date finalized; no scheduled update."
+            echo "active=no" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "active=yes" >> "$GITHUB_OUTPUT"
+          echo "date=$date_local" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "pd=$pd" >> "$GITHUB_OUTPUT"
 
-          git config user.name "pooh-bot"
-          git config user.email "pooh-bot@users.noreply.github.com"
+      - name: Install dependencies
+        if: steps.params.outputs.active == 'yes'
+        run: pip install requests beautifulsoup4 lxml openpyxl
 
-          MSG="Pooh Points: ${RUN_MODE} ${RUN_DATE}"
-          if [[ -f pd_resolved.txt ]]; then
-            MSG="${MSG} -> $(cat pd_resolved.txt)"
-          fi
+      - name: Validate final date against PD workbook
+        if: steps.params.outputs.mode == 'final'
+        run: |
+          set -euo pipefail
+          actual="$(python app/resolve_pd.py "$SEASON_APP/PD.xlsx" "${{ steps.params.outputs.date }}")"
+          test "$actual" = "${{ steps.params.outputs.pd }}"
 
-          git commit -m "$MSG"
+      - name: Run Pooh Points
+        if: steps.params.outputs.active == 'yes'
+        env:
+          RUN_MODE: ${{ steps.params.outputs.mode }}
+        run: python -u app/python_today_pooh.py "${{ steps.params.outputs.date }}"
+
+      - name: Create season-scoped final snapshots and rebuild summaries
+        if: steps.params.outputs.mode == 'final'
+        run: |
+          set -euo pipefail
+          pd="${{ steps.params.outputs.pd }}"
+          cp "$SEASON_DOCS/today_players.html" "$SEASON_DOCS/Final_Players_${pd}.html"
+          cp "$SEASON_DOCS/today_owners.html" "$SEASON_DOCS/Final_Owners_${pd}.html"
+          python -u app/build_summary_to_date.py
+          python -u app/build_player_pooh_summary.py
+          python -u app/build_stat_pages.py
+          python -u app/build_team_pages.py
+
+      - name: Commit only this season's outputs
+        if: steps.params.outputs.active == 'yes'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add "$SEASON_DOCS/"
+          if [[ -d "$SEASON_APP/Lineups" ]]; then git add "$SEASON_APP/Lineups/"; fi
+          git diff --cached --quiet && exit 0
+          git config user.name pooh-bot
+          git config user.email pooh-bot@users.noreply.github.com
+          git commit -m "Pooh 2026-27: ${{ steps.params.outputs.mode }} ${{ steps.params.outputs.date }} (${{ steps.params.outputs.pd }})"
           git pull --rebase origin main
-          git push
+          git push origin HEAD:main
