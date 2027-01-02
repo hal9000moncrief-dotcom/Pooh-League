@@ -28,7 +28,7 @@ class RolloverTests(unittest.TestCase):
         self.root=Path(self.temp.name)
         self.inputs=self.root/"inputs"; self.inputs.mkdir()
         self.docs=self.root/"docs"; self.docs.mkdir()
-        self.draft=self.inputs/"ByCoach.xlsx"
+        self.draft=self.inputs/"SubmittedLineups"/"PD1.xlsx"; self.draft.parent.mkdir()
         shutil.copy2(season.INPUT_DIR/"ByCoach.xlsx",self.draft)
         # Simulate two missing lineups independently of current production inputs.
         wb=load_workbook(self.draft)

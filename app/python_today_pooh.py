@@ -547,8 +547,13 @@ def main():
     print(f"Querying SEC scoreboard dates: {scoring_dates}")
 
     saved_lineup = INPUT_DIR / "Lineups" / f"PD{pd}.xlsx"
-    draft_source = saved_lineup if saved_lineup.exists() else DRAFT_XLSX
+    submitted_lineup = INPUT_DIR / "SubmittedLineups" / f"PD{pd}.xlsx"
+    draft_source = saved_lineup if saved_lineup.exists() else submitted_lineup if submitted_lineup.exists() else DRAFT_XLSX
     draft_map, owner_order = load_draft_board(draft_source, team_map)
+    if not saved_lineup.exists() and not submitted_lineup.exists():
+        # A new play date starts pending; never inherit past starters.
+        for player in draft_map.values():
+            player["started"] = False
     confirmed = lineup_status(draft_map, owner_order)
     pending = [o for o in owner_order if not confirmed[o]]
     if is_final and pending:
