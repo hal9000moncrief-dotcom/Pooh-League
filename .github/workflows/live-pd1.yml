@@ -1,0 +1,57 @@
+name: PD1 live scoring backup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/live-pd1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pooh-pd1-live-backup
+  cancel-in-progress: false
+jobs:
+  afternoon:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests beautifulsoup4 lxml openpyxl
+      - run: bash app/refresh_live_pd1.sh 1500
+
+  evening:
+    needs: afternoon
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests beautifulsoup4 lxml openpyxl
+      - run: bash app/refresh_live_pd1.sh 2000
+
+  late:
+    needs: evening
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests beautifulsoup4 lxml openpyxl
+      - run: bash app/refresh_live_pd1.sh 2350
